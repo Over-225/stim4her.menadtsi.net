@@ -1,0 +1,77 @@
+name: Verifier LWS (lecture seule)
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verifier l'acces FTPS et le dossier du site
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ftplib
+          import json
+          import os
+          import re
+          import ssl
+          from pathlib import PurePosixPath
+
+          required = ("FTP_SERVER", "FTP_USERNAME", "FTP_PASSWORD")
+          if any(not os.environ.get(name) for name in required):
+              raise SystemExit("::error::Un des trois secrets FTP requis est vide.")
+          server = os.environ["FTP_SERVER"]
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", server):
+              raise SystemExit("::error::FTP_SERVER doit contenir un nom d'hote ou une adresse IPv4, sans protocole ni chemin.")
+
+          ftp = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=30)
+          phase = "connexion TLS"
+          accessible = 0
+          try:
+              ftp.connect(server, 21)
+              ftp.auth()
+              phase = "authentification"
+              ftp.login(os.environ["FTP_USERNAME"], os.environ["FTP_PASSWORD"])
+              ftp.prot_p()
+              for path in ("/htdocs/stim4her.menadtsi.net/", "/htdocs/"):
+                  phase = "acces au dossier " + path
+                  try:
+                      ftp.cwd(path)
+                  except ftplib.error_perm as error:
+                      if str(error).startswith("550"):
+                          print("::warning::Dossier non accessible (550) : " + path)
+                          continue
+                      raise
+                  phase = "liste du dossier " + path
+                  try:
+                      names = [name for name, facts in ftp.mlsd(facts=["type"])
+                               if facts.get("type") not in ("cdir", "pdir")]
+                  except ftplib.error_perm as error:
+                      if str(error)[:3] not in ("500", "501", "502", "504"):
+                          raise
+                      names = [name for name in ftp.nlst()
+                               if PurePosixPath(name).name not in (".", "..")]
+                  extensions = (".html", ".htm", ".php", ".css", ".js")
+                  counts = {ext: sum(PurePosixPath(name).suffix.lower() == ext
+                                    for name in names) for ext in extensions}
+                  indexes = {"index.html", "index.htm", "index.php"}
+                  print(json.dumps({"path": path, "accessible": True,
+                                    "entry_count": len(names),
+                                    "index_present": any(PurePosixPath(name).name.lower() in indexes
+                                                         for name in names),
+                                    "extension_counts": counts}))
+                  accessible += 1
+              if not accessible:
+                  raise SystemExit("::error::Aucun des dossiers htdocs verifies n'est accessible.")
+          except ftplib.all_errors as error:
+              code = str(error)[:3]
+              detail = code if code.isdigit() else type(error).__name__
+              raise SystemExit("::error::Echec FTPS pendant " + phase + " (" + detail + ").") from None
+          finally:
+              ftp.close()
+          PY
