@@ -14,4 +14,4 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           protocol: ftps
-          server-dir: /stim4her.menadtsi.net/
+          server-dir: /htdocs/stim4her.menadtsi.net/
