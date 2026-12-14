@@ -1,0 +1,32 @@
+name: Déploiement LWS
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier les fichiers du site
+        shell: bash
+        run: |
+          if [ ! -d htdocs ] || [ -z "$(find htdocs -type f -print -quit)" ]; then
+            echo "::error::Le dossier htdocs du depot est absent ou vide. Importez les fichiers du site LWS dans htdocs avant de deployer. Aucune publication FTP effectuee."
+            exit 1
+          fi
+      - uses: SamKirkland/FTP-Deploy-Action@v4.3.4
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./htdocs/
+          server-dir: /htdocs/stim4her.menadtsi.net/
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/node_modules/**
+            **/.env
+            **/.env.*
+            **/passation-sige.zip
